@@ -16,22 +16,22 @@ integration you're live-coding tonight, on top of this exact file.
 If you've never called an AI API before in your life, this is still
 exactly where you should be. Nothing here assumes you caught Session 1.
 
-## What this starter actually does, right now
+## What this agent does
 
-Run `chat.js` and you get a terminal program that:
+Run `chat.js` and you get a terminal agent that:
 
 - Asks you for a message, sends it to an LLM, and prints the reply
 - Remembers every message you and the model have exchanged, and resends
   that whole history on every single call — this is *how* an LLM appears
   to have memory, even though the model itself is stateless between calls
-- Uses a system prompt to give the model a consistent persona and rules,
-  set once at the top of the file, applied to every turn
+- Uses a system prompt to give the model a consistent persona and rules
+- Can call **two tools** when it needs facts:
+  - `web_search` — DuckDuckGo Instant Answer (+ Wikipedia fallback)
+  - `docs_search` — Avalanche Builders Hub via the hosted MCP server
 - Keeps looping until you type `exit`, then shuts down cleanly
 
-Under sixty lines of code, and every line of it matters — there's no
-hidden framework doing the "agent" part for you. This is the whole
-pattern: one client, one system prompt, one array holding history, one
-loop. Tonight you extend that same loop so it can call tools.
+No hidden agent framework — one client, one system prompt, one history
+array, one tool loop.
 
 ## How the conversation memory actually works
 
@@ -68,7 +68,7 @@ MODEL_PROVIDER=anthropic   # or openai, gemini, ollama
 |---|---|---|
 | Anthropic (default) | `ANTHROPIC_API_KEY` from console.anthropic.com | Anthropic's servers |
 | OpenAI (GPT) | `npm install openai` + `OPENAI_API_KEY` | OpenAI's servers |
-| Google Gemini | `npm install @google/genai` + `GEMINI_API_KEY` | Google's servers |
+| Google Gemini | `GEMINI_API_KEY` from aistudio.google.com (default model: `gemini-3.6-flash`) | Google's servers |
 | Ollama (local) | Install Ollama, `ollama pull llama3.1` | Your own machine, no API key |
 
 Fill in the key(s) for whichever provider(s) you want in `.env` — see
@@ -77,11 +77,9 @@ provider for a single run without touching `.env`:
 `MODEL_PROVIDER=openai npm start`, or force it in code with
 `createModelClient("openai")`.
 
-**Tool calling is only implemented for one provider right now** — the
-other three accept a `tools` argument but ignore it and never return tool
-calls. See the comments at the top of `model-provider.js` for which
-provider that is and why; if your agent needs tools, build it on that one
-until the others catch up.
+**Tool calling works for Anthropic and Gemini.** OpenAI and Ollama accept
+a `tools` argument but ignore it for now. For Week 1, set
+`MODEL_PROVIDER=anthropic` or `MODEL_PROVIDER=gemini`.
 
 ## Setup
 
@@ -106,22 +104,34 @@ Type a message and press enter. To end the session, type `exit`.
 
 | File | Purpose |
 |---|---|
-| `chat.js` | Your Session 1 chatbot — client setup, system prompt, conversation loop. This is what you extend tonight |
-| `model-provider.js` | The provider factory — picks anthropic/openai/gemini/ollama based on `MODEL_PROVIDER` in `.env` |
+| `chat.js` | Week 1 CLI agent — system prompt, conversation memory, tool-calling loop |
+| `tools/web-search.js` | `web_search` tool (DuckDuckGo + Wikipedia fallback) |
+| `tools/avalanche-mcp.js` | Avalanche MCP HTTP client exposing `docs_search` |
+| `model-provider.js` | Provider factory — picks anthropic/openai/gemini/ollama from `MODEL_PROVIDER` |
 | `.env.example` | Template for your API key(s) — copy to `.env`, never commit `.env` |
-| `package.json` | Dependencies for all four providers' SDKs plus `dotenv`; Ollama needs no extra package |
+| `package.json` | Dependencies for all four providers' SDKs plus `dotenv` |
 | `COMMANDS.md` | Every command you need, copy-paste ready, from clone to PR |
-| `CONTRIBUTING.md` | The full submission flow — branching, testing, screenshots, the X post, and the PR |
+| `CONTRIBUTING.md` | Submission flow — branching, testing, screenshots, X post, PR |
 | `docs/PULL_REQUEST_TEMPLATE.md` | What your PR description needs to cover |
 
-## Tonight: your Week 1 deliverable
+## Try the tools
 
-Extend `chat.js` (or build alongside it) so your agent can call **two
-tools**: a web search tool, and the Avalanche MCP server (`docs_search`
-at minimum). We build both live, together, on top of this file. See
-`COMMANDS.md` for the exact commands and `CONTRIBUTING.md` for how
-to submit: testing, screenshots, the X post, and the PR are all covered
-there.
+After `npm start`, try prompts like:
+
+```
+What is an Avalanche L1?
+Search the web for recent Avalanche news
+How do I look up validators on the P-Chain?
+```
+
+You should see `→ tool: docs_search(...)` or `→ tool: web_search(...)` in
+the terminal before the final answer.
+
+## Week 1 deliverable
+
+This branch implements the two-tool agent: web search + Avalanche MCP
+`docs_search`. See `COMMANDS.md` and `CONTRIBUTING.md` for how to submit
+(testing, screenshots, the X post, and the PR).
 
 ## Common issues
 

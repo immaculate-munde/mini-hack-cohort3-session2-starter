@@ -20,13 +20,9 @@
 //   raw        — the full untouched response, in case you need provider-specific detail
 //
 // TOOL-CALLING SUPPORT
-// Only the client marked as the primary teaching provider below implements
-// tools. The other three accept a `tools` argument without erroring, but
-// ignore it and always return toolCalls: []. Each provider's function-
-// calling API shape is different enough that fully normalizing all four
-// is real work, not a quick add. If your Week 1 agent needs tools — and
-// it does, that's the deliverable — build it on the primary provider
-// until the others catch up.
+// Anthropic and Gemini both implement tools. OpenAI and Ollama accept a
+// `tools` argument without erroring, but ignore it and always return
+// toolCalls: []. Week 1 agents should use anthropic or gemini.
 
 const SUPPORTED_PROVIDERS = ["anthropic", "openai", "gemini", "ollama"];
 
@@ -153,6 +149,44 @@ async function createOpenAIClient() {
   };
 }
 
+function toGeminiContents(messages) {
+  return messages.map((message) => {
+    const role =
+      message.role === "assistant" || message.role === "model"
+        ? "model"
+        : "user";
+
+    // Already in Gemini parts form (used for tool_use / tool_result turns).
+    if (Array.isArray(message.parts)) {
+      return { role, parts: message.parts };
+    }
+
+    if (typeof message.content === "string") {
+      return { role, parts: [{ text: message.content }] };
+    }
+
+    // Anthropic-shaped content slipped in — stringify so the call still works.
+    return {
+      role,
+      parts: [{ text: JSON.stringify(message.content) }],
+    };
+  });
+}
+
+function toGeminiTools(tools) {
+  if (!tools?.length) return undefined;
+
+  return [
+    {
+      functionDeclarations: tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.input_schema,
+      })),
+    },
+  ];
+}
+
 async function createGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -164,21 +198,41 @@ async function createGeminiClient() {
 
   return {
     provider: "gemini",
-    async generateText({ systemPrompt, messages }) {
-      // Tool calling not yet implemented for this provider — see the note
-      // at the top of this file. Plain text chat only, for now.
+    async generateText({ systemPrompt, messages, tools }) {
+      const geminiTools = toGeminiTools(tools);
       const response = await client.models.generateContent({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        config: { systemInstruction: systemPrompt },
-        contents: messages.map((message) => ({
-          role: message.role === "assistant" ? "model" : "user",
-          parts: [{ text: message.content }],
-        })),
+        model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+        config: {
+          systemInstruction: systemPrompt,
+          maxOutputTokens: Number(process.env.MAX_TOKENS || 1024),
+          ...(geminiTools
+            ? {
+                tools: geminiTools,
+                // We run the tool loop ourselves in chat.js.
+                automaticFunctionCalling: { disable: true },
+              }
+            : {}),
+        },
+        contents: toGeminiContents(messages),
       });
 
+      const parts = response.candidates?.[0]?.content?.parts || [];
+      const text = parts
+        .filter((part) => typeof part.text === "string")
+        .map((part) => part.text)
+        .join("");
+
+      const toolCalls = parts
+        .filter((part) => part.functionCall)
+        .map((part, index) => ({
+          id: part.functionCall.id || `gemini_tool_${index}`,
+          name: part.functionCall.name,
+          input: part.functionCall.args || {},
+        }));
+
       return {
-        text: normalizeResponse(response),
-        toolCalls: [],
+        text,
+        toolCalls,
         stopReason: response.candidates?.[0]?.finishReason ?? "unknown",
         raw: response,
       };
